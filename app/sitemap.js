@@ -1,11 +1,20 @@
+import { headers } from 'next/headers';
 import { CONFIG } from '@/config-global';
+import { getDomainConfig } from '@/config/domains';
 import { getMovies, getTvShows } from '@/actions/api';
 
 // ----------------------------------------------------------------------
 
 export default async function sitemap() {
-  const rawBase = CONFIG.site.serverUrl || process.env.NEXT_PUBLIC_SITE_URL || 'https://youplex.cc';
-  const baseUrl = (rawBase.includes('youplex.site') ? 'https://youplex.cc' : rawBase).replace(/\/+$/, '');
+  let host = '';
+  try {
+    const headersList = await headers();
+    host = headersList.get('x-forwarded-host') || headersList.get('host') || '';
+  } catch {
+    host = '';
+  }
+  const domainConfig = getDomainConfig(host);
+  const baseUrl = (domainConfig.baseUrl || CONFIG.site.serverUrl || 'https://youplex.cc').replace(/\/+$/, '');
 
   // 1. Core High-Priority Category Landing Pages
   const staticRoutes = [

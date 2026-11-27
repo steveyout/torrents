@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { getDomainConfig } from '@/config/domains';
 
 // ----------------------------------------------------------------------
 
@@ -24,15 +25,29 @@ const CATEGORY_MAP = {
   books: '7000',
 };
 
-// Verified active, healthy, fast indexers per category
+// All verified healthy, working indexers
+const ALL_WORKING_INDEXERS = [
+  'thepiratebay',
+  'torrentgalaxyclone',
+  'yts',
+  'limetorrents',
+  'therarbg',
+  'nyaasi',
+  'torrentdownload',
+  'internetarchive',
+  'rutor',
+  'torrentproject2',
+];
+
+// Fallback indexers per category
 const CATEGORY_INDEXERS = {
-  movies: ['yts', 'thepiratebay', 'nyaasi', 'torrentproject2'],
-  tv: ['thepiratebay', 'nyaasi', 'torrentproject2'],
-  games: ['thepiratebay', 'nyaasi', 'torrentproject2'],
-  music: ['thepiratebay', 'torrentproject2', 'internetarchive'],
-  audio: ['thepiratebay', 'internetarchive', 'torrentproject2'],
-  books: ['thepiratebay', 'internetarchive', 'torrentproject2'],
-  all: ['yts', 'thepiratebay', 'nyaasi', 'torrentproject2'],
+  movies: ['yts', 'thepiratebay', 'torrentgalaxyclone', 'limetorrents', 'therarbg', 'nyaasi', 'torrentdownload'],
+  tv: ['thepiratebay', 'torrentgalaxyclone', 'limetorrents', 'therarbg', 'nyaasi', 'rutor', 'torrentdownload'],
+  games: ['thepiratebay', 'torrentgalaxyclone', 'limetorrents', 'therarbg', 'nyaasi'],
+  music: ['thepiratebay', 'limetorrents', 'internetarchive', 'torrentproject2'],
+  audio: ['thepiratebay', 'internetarchive', 'limetorrents'],
+  books: ['thepiratebay', 'internetarchive', 'limetorrents'],
+  all: ['yts', 'thepiratebay', 'torrentgalaxyclone', 'limetorrents', 'therarbg', 'nyaasi', 'rutor'],
 };
 
 // Simple in-memory response cache (5 min TTL)
@@ -69,9 +84,15 @@ export async function GET(request) {
   const limit = parseInt(searchParams.get('limit') || '40', 10);
   const isDebug = searchParams.get('debug') === 'true';
 
+  // Resolve active domain to prioritize branding indexers (TPB for thepiratebay.cyou, TGx for torrentgalaxy.monster)
+  const host =
+    request.headers.get('x-forwarded-host') ||
+    request.headers.get('host') ||
+    '';
+  const domainConfig = getDomainConfig(host);
+
   // Environment and request indexer configuration
-  const envIndexer = process.env.JACKETT_INDEXER || process.env.NEXT_PUBLIC_JACKETT_INDEXER || '';
-  const requestedIndexers = (searchParams.get('indexers') || searchParams.get('indexer') || envIndexer || '').trim();
+  const requestedIndexers = (searchParams.get('indexers') || searchParams.get('indexer') || '').trim();
 
   // Construct query string
   let finalSearchQuery = q.trim();
@@ -95,7 +116,7 @@ export async function GET(request) {
     else if (category === 'books') finalSearchQuery = 'epub';
   }
 
-  const cacheKey = `${category}_${finalSearchQuery}_${limit}_${requestedIndexers}`;
+  const cacheKey = `${domainConfig.id}_${category}_${finalSearchQuery}_${limit}_${requestedIndexers}`;
   if (!isDebug) {
     const cachedData = getCached(cacheKey);
     if (cachedData && cachedData.torrents && cachedData.torrents.length > 0) {
@@ -104,7 +125,11 @@ export async function GET(request) {
   }
 
   const catCode = CATEGORY_MAP[category] || '';
-  const candidateIndexers = CATEGORY_INDEXERS[category] || CATEGORY_INDEXERS.all;
+  const candidateIndexers =
+    domainConfig.priorityIndexers[category] ||
+    domainConfig.priorityIndexers.all ||
+    CATEGORY_INDEXERS[category] ||
+    CATEGORY_INDEXERS.all;
 
   // Determine which indexers to query
   let targetIndexers = [];
@@ -113,11 +138,11 @@ export async function GET(request) {
     targetIndexers = requestedIndexers
       .split(',')
       .map((s) => s.trim().toLowerCase())
-      .filter((idx) => candidateIndexers.includes(idx) || ['yts', 'thepiratebay', 'nyaasi', 'torrentproject2', 'internetarchive'].includes(idx));
+      .filter((idx) => ALL_WORKING_INDEXERS.includes(idx));
   }
 
   if (targetIndexers.length === 0) {
-    targetIndexers = candidateIndexers.slice(0, 4);
+    targetIndexers = candidateIndexers.slice(0, 5);
   }
 
   try {
@@ -143,8 +168,14 @@ export async function GET(request) {
           url.searchParams.set('t', 'search');
           if (queryStr) url.searchParams.set('q', queryStr);
 
-          // Only pass category if the tracker supports it cleanly (skip for YTS and TPB with text search)
-          if (useCat && catCode && indexerId !== 'yts' && indexerId !== 'thepiratebay') {
+          // Only pass category if the tracker supports it cleanly (skip for YTS, TPB, TGx with text search)
+          if (
+            useCat &&
+            catCode &&
+            indexerId !== 'yts' &&
+            indexerId !== 'thepiratebay' &&
+            indexerId !== 'torrentgalaxyclone'
+          ) {
             url.searchParams.set('cat', catCode);
           }
 
@@ -232,6 +263,8 @@ export async function GET(request) {
 
     const finalResults = {
       success: true,
+      domain: domainConfig.id,
+      brand: domainConfig.brand,
       query: finalSearchQuery,
       category,
       indexers: queriedIndexers,

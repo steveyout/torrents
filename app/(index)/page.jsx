@@ -1,36 +1,37 @@
+import { headers } from 'next/headers';
 import { CONFIG } from '@/config-global';
+import { getDomainConfig } from '@/config/domains';
 import { PostListHomeView } from '@/sections/movies/view';
 import { getMovies, getTvShows, getTrending } from '@/actions/api';
 
 // ----------------------------------------------------------------------
 
-export const metadata = {
-  title: `Youplex - The Best Torrent Search Engine (The Pirate Bay, 1337x, YTS, LimeTorrents)`,
-  description: `Search verified torrents & magnet links across The Pirate Bay, 1337x, YTS, LimeTorrents, TorrentGalaxy, EZTV, and FitGirl. 4K/1080p Movies, TV Series, PC Games, Lossless Music, Audiobooks, and Books.`,
-  keywords: [
-    'The Pirate Bay',
-    '1337x',
-    'YTS',
-    'YIFY',
-    'LimeTorrents',
-    'TorrentGalaxy',
-    'EZTV',
-    'RARBG',
-    'FitGirl Repacks',
-    'DODI Repacks',
-    'Torrents search',
-    'Magnet links',
-    'Movies torrents',
-    'TV series torrents',
-    'PC games torrents',
-    'FLAC music torrents',
-  ],
-  openGraph: {
-    title: `Youplex - Torrents Search & Magnet Hub`,
-    description: `Discover and download verified torrents across The Pirate Bay, 1337x, YTS, LimeTorrents, and TorrentGalaxy on ${CONFIG.site.name}.`,
-    type: 'website',
-  },
-};
+export async function generateMetadata() {
+  let host = '';
+  try {
+    const headersList = await headers();
+    host = headersList.get('x-forwarded-host') || headersList.get('host') || '';
+  } catch {
+    host = '';
+  }
+  const domainConfig = getDomainConfig(host);
+
+  return {
+    title: domainConfig.titleDefault,
+    description: domainConfig.description,
+    keywords: domainConfig.keywords,
+    alternates: {
+      canonical: domainConfig.baseUrl,
+    },
+    openGraph: {
+      title: domainConfig.titleDefault,
+      description: domainConfig.description,
+      url: domainConfig.baseUrl,
+      siteName: domainConfig.brand,
+      type: 'website',
+    },
+  };
+}
 
 export default async function Page() {
   // Fetch multiple categories in parallel for speed

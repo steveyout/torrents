@@ -1,7 +1,9 @@
 import '@/global.css';
 
 import Script from 'next/script';
+import { headers } from 'next/headers';
 import { CONFIG } from '@/config-global';
+import { getDomainConfig } from '@/config/domains';
 import PRIMARY_COLOR from '@/theme/with-settings/primary-color.json';
 import { LocalizationProvider } from '@/locales';
 import { Snackbar } from '@/components/snackbar';
@@ -17,96 +19,83 @@ import { SettingsDrawer, defaultSettings, SettingsProvider } from '@/components/
 
 // ----------------------------------------------------------------------
 
-export const metadata = {
-  metadataBase: new URL(CONFIG.site.serverUrl || 'https://youplex.cc'),
-  title: {
-    default: 'Youplex - Fast Torrent Search Engine & Magnet Links',
-    template: '%s | Youplex Torrents',
-  },
-  description:
-    'Search and download verified torrents & magnet links across major torrent sites: The Pirate Bay (TPB), 1337x, YTS, LimeTorrents, TorrentGalaxy, EZTV, RARBG, and FitGirl Repacks. Fast, high-speed seeds for 4K/1080p Movies, TV Series, PC Games, FLAC Music, Audiobooks, and Books.',
-  keywords: [
-    'The Pirate Bay',
-    'PirateBay',
-    'TPB',
-    '1337x',
-    'YTS',
-    'YIFY',
-    'LimeTorrents',
-    'TorrentGalaxy',
-    'TGx',
-    'EZTV',
-    'RARBG',
-    'FitGirl Repacks',
-    'DODI Repacks',
-    'Free Movies Download',
-    'Download 4K Movies',
-    'TV Series Magnet Links',
-    'PC Games Torrents',
-    'FLAC Music Torrents',
-    'Audiobook Torrents',
-    'Fast Torrent Search',
-    'Verified Torrent Seeds',
-  ],
-  openGraph: {
-    title: 'Youplex - Fast Torrent Search Engine & Magnet Links',
-    description:
-      'Search and download verified torrents across TPB, 1337x, YTS, LimeTorrents, TorrentGalaxy, and more. 4K Movies, TV Series, PC Games, FLAC Music, and Books.',
-    siteName: 'Youplex',
-    images: [
-      {
-        url: '/assets/logo/logo-single.svg',
-        width: 512,
-        height: 512,
-        alt: 'Youplex Logo',
-      },
-    ],
-    locale: 'en_US',
-    type: 'website',
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: 'Youplex - Fast Torrent Search Engine & Magnet Links',
-    description:
-      'Search and download verified torrents across TPB, 1337x, YTS, LimeTorrents, TorrentGalaxy, and more.',
-    images: ['/assets/logo/logo-single.svg'],
-  },
-  robots: {
-    index: true,
-    follow: true,
-    googleBot: {
+export async function generateMetadata() {
+  let host = '';
+  try {
+    const headersList = await headers();
+    host = headersList.get('x-forwarded-host') || headersList.get('host') || '';
+  } catch {
+    host = '';
+  }
+  const domainConfig = getDomainConfig(host);
+
+  return {
+    metadataBase: new URL(domainConfig.baseUrl),
+    title: {
+      default: domainConfig.titleDefault,
+      template: domainConfig.titleTemplate,
+    },
+    description: domainConfig.description,
+    keywords: domainConfig.keywords,
+    openGraph: {
+      title: domainConfig.titleDefault,
+      description: domainConfig.description,
+      siteName: domainConfig.brand,
+      url: domainConfig.baseUrl,
+      images: [
+        {
+          url: '/assets/logo/logo-single.svg',
+          width: 512,
+          height: 512,
+          alt: `${domainConfig.brand} Logo`,
+        },
+      ],
+      locale: 'en_US',
+      type: 'website',
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: domainConfig.titleDefault,
+      description: domainConfig.description,
+      images: ['/assets/logo/logo-single.svg'],
+    },
+    robots: {
       index: true,
       follow: true,
-      'max-video-preview': -1,
-      'max-image-preview': 'large',
-      'max-snippet': -1,
+      googleBot: {
+        index: true,
+        follow: true,
+        'max-video-preview': -1,
+        'max-image-preview': 'large',
+        'max-snippet': -1,
+      },
     },
-  },
-  icons: [
-    {
-      rel: 'icon',
-      url: `${CONFIG.site.basePath}/logo/favicon/favicon-32x32.png`,
-      sizes: '32x32',
-      type: 'image/png',
-    },
-    {
-      rel: 'icon',
-      type: 'image/png',
-      sizes: '16x16',
-      url: `${CONFIG.site.basePath}/logo/favicon/favicon-16x16.png`,
-    },
-    {
-      rel: 'icon',
-      url: `${CONFIG.site.basePath}/favicon.ico`,
-    },
-    {
-      rel: 'apple-touch-icon',
-      sizes: '180x180',
-      url: `${CONFIG.site.basePath}/logo/favicon/apple-touch-icon.png`,
-    },
-  ],
-  manifest: '/manifest.json',
-};
+    icons: [
+      {
+        rel: 'icon',
+        url: `${CONFIG.site.basePath}/logo/favicon/favicon-32x32.png`,
+        sizes: '32x32',
+        type: 'image/png',
+      },
+      {
+        rel: 'icon',
+        type: 'image/png',
+        sizes: '16x16',
+        url: `${CONFIG.site.basePath}/logo/favicon/favicon-16x16.png`,
+      },
+      {
+        rel: 'icon',
+        url: `${CONFIG.site.basePath}/favicon.ico`,
+      },
+      {
+        rel: 'apple-touch-icon',
+        sizes: '180x180',
+        url: `${CONFIG.site.basePath}/logo/favicon/apple-touch-icon.png`,
+      },
+    ],
+    manifest: '/manifest.json',
+  };
+}
 
 export const viewport = {
   themeColor: PRIMARY_COLOR.dark,

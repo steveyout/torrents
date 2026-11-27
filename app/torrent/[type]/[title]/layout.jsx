@@ -1,4 +1,6 @@
+import { headers } from 'next/headers';
 import { CONFIG } from '@/config-global';
+import { getDomainConfig } from '@/config/domains';
 import { getMovieOrShow, searchMedia } from '@/actions/api';
 
 // ----------------------------------------------------------------------
@@ -7,11 +9,20 @@ export async function generateMetadata({ params, searchParams }) {
   const resolvedParams = await params;
   const resolvedSearchParams = await searchParams;
 
+  let host = '';
+  try {
+    const headersList = await headers();
+    host = headersList.get('x-forwarded-host') || headersList.get('host') || '';
+  } catch {
+    host = '';
+  }
+  const domainConfig = getDomainConfig(host);
+  const baseUrl = domainConfig.baseUrl;
+
   const type = resolvedParams?.type || 'movie';
   const titleSlug = resolvedParams?.title || '';
   const id = resolvedSearchParams?.id;
 
-  const baseUrl = CONFIG.site.serverUrl || 'https://youplex.cc';
   const cleanTitle = decodeURIComponent(titleSlug).replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
   let media = null;
@@ -32,8 +43,8 @@ export async function generateMetadata({ params, searchParams }) {
   const yearLabel = year ? ` (${year})` : '';
   const mediaTypeLabel = type === 'tv' ? 'TV Series' : 'Movie';
 
-  const metaTitle = `${displayTitle}${yearLabel} Torrents & Magnet Links - 4K, 1080p, 720p | Youplex`;
-  const metaDescription = `Download verified ${displayTitle}${yearLabel} ${mediaTypeLabel} torrents and magnet links. Verified high-speed seeders, 4K UHD, 1080p, 720p, high quality audio, and multiple releases across major indexers on Youplex.`;
+  const metaTitle = `${displayTitle}${yearLabel} Torrents & Magnet Links - 4K, 1080p, 720p | ${domainConfig.brand}`;
+  const metaDescription = `Download verified ${displayTitle}${yearLabel} ${mediaTypeLabel} torrents and magnet links. Verified high-speed seeders, 4K UHD, 1080p, 720p, high quality audio, and multiple releases across major indexers on ${domainConfig.brand} (${domainConfig.domain}).`;
 
   const canonicalUrl = `${baseUrl}/torrent/${type}/${titleSlug}`;
   const posterUrl = media?.poster_path
@@ -61,7 +72,7 @@ export async function generateMetadata({ params, searchParams }) {
       title: metaTitle,
       description: metaDescription,
       url: canonicalUrl,
-      siteName: 'Youplex',
+      siteName: domainConfig.brand,
       images: [
         {
           url: posterUrl,
@@ -85,10 +96,19 @@ export default async function TorrentDetailLayout({ children, params, searchPara
   const resolvedParams = await params;
   const resolvedSearchParams = await searchParams;
 
+  let host = '';
+  try {
+    const headersList = await headers();
+    host = headersList.get('x-forwarded-host') || headersList.get('host') || '';
+  } catch {
+    host = '';
+  }
+  const domainConfig = getDomainConfig(host);
+  const baseUrl = domainConfig.baseUrl;
+
   const type = resolvedParams?.type || 'movie';
   const titleSlug = resolvedParams?.title || '';
   const id = resolvedSearchParams?.id;
-  const baseUrl = CONFIG.site.serverUrl || 'https://youplex.cc';
 
   let media = null;
   const cleanTitle = decodeURIComponent(titleSlug).replace(/-/g, ' ');
@@ -116,7 +136,7 @@ export default async function TorrentDetailLayout({ children, params, searchPara
     '@context': 'https://schema.org',
     '@type': schemaType,
     name: displayTitle,
-    description: media?.overview || `Verified torrents and magnet links for ${displayTitle}.`,
+    description: media?.overview || `Verified torrents and magnet links for ${displayTitle} on ${domainConfig.brand}.`,
     image: posterUrl,
     datePublished: releaseDate,
     ...(media?.vote_average && {
@@ -130,6 +150,11 @@ export default async function TorrentDetailLayout({ children, params, searchPara
     ...(media?.genres && {
       genre: media.genres.map((g) => g.name),
     }),
+    publisher: {
+      '@type': 'Organization',
+      name: domainConfig.brand,
+      url: domainConfig.baseUrl,
+    },
   };
 
   const breadcrumbData = {

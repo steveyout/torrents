@@ -1,10 +1,19 @@
+import { headers } from 'next/headers';
 import { CONFIG } from '@/config-global';
+import { getDomainConfig } from '@/config/domains';
 
 // ----------------------------------------------------------------------
 
-export default function robots() {
-  const rawBase = CONFIG.site.serverUrl || process.env.NEXT_PUBLIC_SITE_URL || 'https://youplex.cc';
-  const baseUrl = (rawBase.includes('youplex.site') ? 'https://youplex.cc' : rawBase).replace(/\/+$/, '');
+export default async function robots() {
+  let host = '';
+  try {
+    const headersList = await headers();
+    host = headersList.get('x-forwarded-host') || headersList.get('host') || '';
+  } catch {
+    host = '';
+  }
+  const domainConfig = getDomainConfig(host);
+  const baseUrl = (domainConfig.baseUrl || CONFIG.site.serverUrl || 'https://youplex.cc').replace(/\/+$/, '');
 
   return {
     rules: [
