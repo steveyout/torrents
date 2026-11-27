@@ -73,14 +73,17 @@ export function NavList({ data }) {
   }, []);
 
   useEffect(() => {
+    // Only listen to scroll when dropdown menu is active, avoiding layout thrashing across all nav items
+    if (!openMenu) return undefined;
+
     handleGetClientRect();
 
-    window.addEventListener('scroll', handleGetClientRect);
+    window.addEventListener('scroll', handleGetClientRect, { passive: true });
 
     return () => {
       window.removeEventListener('scroll', handleGetClientRect);
     };
-  }, [handleGetClientRect]);
+  }, [openMenu, handleGetClientRect]);
 
   if (data.children) {
     return (
@@ -113,10 +116,7 @@ export function NavList({ data }) {
                     backdropFilter: 'blur(24px)',
                     border: (theme) => `1px solid ${varAlpha(theme.vars.palette.divider, 0.12)}`,
                     boxShadow: (theme) =>
-                      `0 24px 48px -12px rgba(0, 0, 0, 0.6), 0 0 0 1px ${varAlpha(
-                        theme.vars.palette.primary.mainChannel,
-                        0.1
-                      )}`,
+                      `0 24px 48px -12px rgba(0, 0, 0, 0.6), 0 0 0 1px ${varAlpha(theme.vars.palette.primary.mainChannel, 0.1)}`,
                   }}
                 >
                   <NavUl

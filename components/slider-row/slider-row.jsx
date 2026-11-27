@@ -2,7 +2,7 @@
 
 import { varAlpha } from '@/theme/styles';
 import { Iconify } from '@/components/iconify';
-import { useRef, useState, useEffect } from 'react';
+import { useRef, useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import { useTheme } from '@mui/material/styles';
@@ -16,13 +16,13 @@ export function SliderRow({ children, sx, itemWidth = { xs: 150, sm: 180, md: 20
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(true);
 
-  const checkScroll = () => {
+  const checkScroll = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
     const { scrollLeft, scrollWidth, clientWidth } = el;
     setCanScrollLeft(scrollLeft > 10);
     setCanScrollRight(scrollLeft < scrollWidth - clientWidth - 10);
-  };
+  }, []);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -31,12 +31,12 @@ export function SliderRow({ children, sx, itemWidth = { xs: 150, sm: 180, md: 20
     }
     checkScroll();
     el.addEventListener('scroll', checkScroll, { passive: true });
-    window.addEventListener('resize', checkScroll);
+    window.addEventListener('resize', checkScroll, { passive: true });
     return () => {
       el.removeEventListener('scroll', checkScroll);
       window.removeEventListener('resize', checkScroll);
     };
-  }, [children]);
+  }, [checkScroll]);
 
   const handleScroll = (direction) => {
     const el = scrollRef.current;
