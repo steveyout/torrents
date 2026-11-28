@@ -13,8 +13,10 @@ export async function generateMetadata() {
   const domainConfig = getDomainConfig(host);
 
   return {
-    title: `Audiobook & Audio Torrents - Unabridged Audiobooks | ${domainConfig.brand}`,
-    description: `Download verified unabridged audiobooks, podcasts, and sound recordings on ${domainConfig.brand} (${domainConfig.domain}).`,
+    title: {
+      absolute: `Audiobook & Audio Torrents - Unabridged Audiobooks | ${domainConfig.brand}`,
+    },
+    description: `Download verified unabridged audiobooks, podcasts, and sound recordings on ${domainConfig.brand}.`,
     alternates: {
       canonical: `${domainConfig.baseUrl}/audio`,
     },

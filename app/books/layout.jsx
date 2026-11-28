@@ -13,8 +13,10 @@ export async function generateMetadata() {
   const domainConfig = getDomainConfig(host);
 
   return {
-    title: `Book & eBook Torrents - EPUB, PDF, Comics & Manga | ${domainConfig.brand}`,
-    description: `Download verified eBooks in EPUB and PDF format, magazines, and comics on ${domainConfig.brand} (${domainConfig.domain}).`,
+    title: {
+      absolute: `Book & eBook Torrents - EPUB, PDF, Comics & Manga | ${domainConfig.brand}`,
+    },
+    description: `Download verified eBooks in EPUB and PDF format, magazines, and comics on ${domainConfig.brand}.`,
     alternates: {
       canonical: `${domainConfig.baseUrl}/books`,
     },

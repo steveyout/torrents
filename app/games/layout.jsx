@@ -13,8 +13,10 @@ export async function generateMetadata() {
   const domainConfig = getDomainConfig(host);
 
   return {
-    title: `Game Torrents - Download PC, Repack & Console Games | ${domainConfig.brand}`,
-    description: `Download verified PC games, FitGirl/DODI repacks, and console game torrents with fast seeds on ${domainConfig.brand} (${domainConfig.domain}).`,
+    title: {
+      absolute: `Game Torrents - Download PC, Repack & Console Games | ${domainConfig.brand}`,
+    },
+    description: `Download verified PC games, FitGirl/DODI repacks, and console game torrents with fast seeds on ${domainConfig.brand}.`,
     alternates: {
       canonical: `${domainConfig.baseUrl}/games`,
     },

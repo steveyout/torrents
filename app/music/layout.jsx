@@ -13,8 +13,10 @@ export async function generateMetadata() {
   const domainConfig = getDomainConfig(host);
 
   return {
-    title: `Music Torrents - Lossless FLAC & 320kbps MP3 Albums | ${domainConfig.brand}`,
-    description: `Download verified high quality lossless FLAC and MP3 music torrents, albums, and discographies on ${domainConfig.brand} (${domainConfig.domain}).`,
+    title: {
+      absolute: `Music Torrents - Lossless FLAC & 320kbps MP3 Albums | ${domainConfig.brand}`,
+    },
+    description: `Download verified high quality lossless FLAC and MP3 music torrents, albums, and discographies on ${domainConfig.brand}.`,
     alternates: {
       canonical: `${domainConfig.baseUrl}/music`,
     },

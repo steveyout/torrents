@@ -12,10 +12,10 @@ export const DOMAIN_CONFIGS = {
     domain: 'thepiratebay.cyou',
     baseUrl: 'https://thepiratebay.cyou',
     tagline: "The Galaxy's Most Resilient BitTorrent Site",
-    titleDefault: "The Pirate Bay - Download Music, Movies, Games, Software! (TPB)",
-    titleTemplate: '%s | The Pirate Bay - thepiratebay.cyou',
+    titleDefault: 'The Pirate Bay - Download Music, Movies, Games, Software! (TPB)',
+    titleTemplate: '%s | The Pirate Bay',
     description:
-      "Search and download verified torrents & magnet links on The Pirate Bay (thepiratebay.cyou). Top-seeded 4K/1080p Movies, TV Series, PC Games, FLAC Music, Software, and Anime.",
+      'Search and download verified torrents & magnet links on The Pirate Bay. Top-seeded 4K/1080p Movies, TV Series, PC Games, FLAC Music, Software, and Anime.',
     keywords: [
       'The Pirate Bay',
       'ThePirateBay',
@@ -44,7 +44,7 @@ export const DOMAIN_CONFIGS = {
       all: ['thepiratebay', 'yts', 'limetorrents', 'therarbg', 'torrentgalaxyclone', 'nyaasi'],
     },
     footerAbout:
-      'The Pirate Bay (thepiratebay.cyou) is the galaxy’s most resilient BitTorrent proxy and search engine, indexing millions of verified torrents and magnet links.',
+      'The Pirate Bay is the galaxy’s most resilient BitTorrent proxy and search engine, indexing millions of verified torrents and magnet links.',
   },
 
   torrentgalaxy: {
@@ -56,9 +56,9 @@ export const DOMAIN_CONFIGS = {
     baseUrl: 'https://torrentgalaxy.monster',
     tagline: 'Galaxy of Verified High Quality Releases & Torrents',
     titleDefault: 'TorrentGalaxy - Free Movies, TV Shows, Music & Games Torrents | TGx',
-    titleTemplate: '%s | TorrentGalaxy (TGx) - torrentgalaxy.monster',
+    titleTemplate: '%s | TorrentGalaxy (TGx)',
     description:
-      'TorrentGalaxy (TGx) official proxy & magnet search. Download verified 4K UHD & 1080p Movies, TV Series, PC Games, Apps, and FLAC Music with ultra-fast seeds on torrentgalaxy.monster.',
+      'TorrentGalaxy (TGx) official proxy & magnet search. Download verified 4K UHD & 1080p Movies, TV Series, PC Games, Apps, and FLAC Music with ultra-fast seeds.',
     keywords: [
       'TorrentGalaxy',
       'TGx',
@@ -87,7 +87,7 @@ export const DOMAIN_CONFIGS = {
       all: ['torrentgalaxyclone', 'thepiratebay', 'yts', 'limetorrents', 'therarbg', 'nyaasi'],
     },
     footerAbout:
-      'TorrentGalaxy (torrentgalaxy.monster) provides high-speed access to verified torrent releases and magnet links across movies, television series, games, and music.',
+      'TorrentGalaxy provides high-speed access to verified torrent releases and magnet links across movies, television series, games, and music.',
   },
 
   youplex: {
@@ -129,7 +129,7 @@ export const DOMAIN_CONFIGS = {
       all: ['yts', 'thepiratebay', 'torrentgalaxyclone', 'limetorrents', 'therarbg', 'nyaasi'],
     },
     footerAbout:
-      'Youplex (youplex.cc) is a next-generation torrent discovery engine that aggregates verified magnet links from top worldwide indexers.',
+      'Youplex is a next-generation torrent discovery engine that aggregates verified magnet links from top worldwide indexers.',
   },
 };
 

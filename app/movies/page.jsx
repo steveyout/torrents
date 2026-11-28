@@ -16,8 +16,10 @@ export async function generateMetadata() {
   const domainConfig = getDomainConfig(host);
 
   return {
-    title: `Movie Torrents - Download 4K & 1080p Movies | ${domainConfig.brand}`,
-    description: `Find and download the latest verified movie torrents, top-rated cinema releases, and 4K/1080p BluRay magnet links on ${domainConfig.brand} (${domainConfig.domain}).`,
+    title: {
+      absolute: `Movie Torrents - Download 4K & 1080p Movies | ${domainConfig.brand}`,
+    },
+    description: `Find and download the latest verified movie torrents, top-rated cinema releases, and 4K/1080p BluRay magnet links on ${domainConfig.brand}.`,
     keywords: `movie torrents, download movies, 4k movies, 1080p bluray torrents, ${domainConfig.brand}, magnet links`,
     alternates: {
       canonical: `${domainConfig.baseUrl}/movies`,

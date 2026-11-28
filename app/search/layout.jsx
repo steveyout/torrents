@@ -15,7 +15,9 @@ export async function generateMetadata() {
   const domainConfig = getDomainConfig(host);
 
   return {
-    title: `Search Torrents & Magnet Links - ${domainConfig.brand}`,
+    title: {
+      absolute: `Search Torrents & Magnet Links - ${domainConfig.brand}`,
+    },
     description: `Search across verified torrent indexers on ${domainConfig.brand}. Instant magnet links, healthy seeders, 4K/1080p movies, TV series, PC games, and FLAC music.`,
     robots: {
       index: false,

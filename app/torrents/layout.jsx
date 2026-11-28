@@ -15,8 +15,10 @@ export async function generateMetadata() {
   const domainConfig = getDomainConfig(host);
 
   return {
-    title: `Browse All Torrents - Fast Seeds & Verified Magnets | ${domainConfig.brand}`,
-    description: `Browse verified BitTorrent releases across Movies, TV Series, Games, Software, and Music on ${domainConfig.brand} (${domainConfig.domain}).`,
+    title: {
+      absolute: `Browse All Torrents - Fast Seeds & Verified Magnets | ${domainConfig.brand}`,
+    },
+    description: `Browse verified BitTorrent releases across Movies, TV Series, Games, Software, and Music on ${domainConfig.brand}.`,
     keywords: `browse torrents, verified torrents, ${domainConfig.brand}, magnet links, 4k movies, games, flac music`,
     alternates: {
       canonical: `${domainConfig.baseUrl}/torrents`,

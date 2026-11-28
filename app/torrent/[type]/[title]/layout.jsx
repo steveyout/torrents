@@ -44,7 +44,7 @@ export async function generateMetadata({ params, searchParams }) {
   const mediaTypeLabel = type === 'tv' ? 'TV Series' : 'Movie';
 
   const metaTitle = `${displayTitle}${yearLabel} Torrents & Magnet Links - 4K, 1080p, 720p | ${domainConfig.brand}`;
-  const metaDescription = `Download verified ${displayTitle}${yearLabel} ${mediaTypeLabel} torrents and magnet links. Verified high-speed seeders, 4K UHD, 1080p, 720p, high quality audio, and multiple releases across major indexers on ${domainConfig.brand} (${domainConfig.domain}).`;
+  const metaDescription = `Download verified ${displayTitle}${yearLabel} ${mediaTypeLabel} torrents and magnet links. Verified high-speed seeders, 4K UHD, 1080p, 720p, high quality audio, and multiple releases across major indexers on ${domainConfig.brand}.`;
 
   const canonicalUrl = `${baseUrl}/torrent/${type}/${titleSlug}`;
   const posterUrl = media?.poster_path
@@ -52,7 +52,9 @@ export async function generateMetadata({ params, searchParams }) {
     : `${baseUrl}/assets/logo/logo-single.svg`;
 
   return {
-    title: metaTitle,
+    title: {
+      absolute: metaTitle,
+    },
     description: metaDescription,
     alternates: {
       canonical: canonicalUrl,

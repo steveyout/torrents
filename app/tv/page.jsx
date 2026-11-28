@@ -16,8 +16,10 @@ export async function generateMetadata() {
   const domainConfig = getDomainConfig(host);
 
   return {
-    title: `TV Series Torrents - Download Full Seasons & Episodes | ${domainConfig.brand}`,
-    description: `Download verified TV show torrents, season packs, and latest HD episodes with fast seeds on ${domainConfig.brand} (${domainConfig.domain}).`,
+    title: {
+      absolute: `TV Series Torrents - Download Full Seasons & Episodes | ${domainConfig.brand}`,
+    },
+    description: `Download verified TV show torrents, season packs, and latest HD episodes with fast seeds on ${domainConfig.brand}.`,
     keywords: `tv show torrents, season pack torrents, tv series download, magnet links, ${domainConfig.brand}`,
     alternates: {
       canonical: `${domainConfig.baseUrl}/tv`,

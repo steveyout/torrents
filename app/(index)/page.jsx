@@ -17,7 +17,9 @@ export async function generateMetadata() {
   const domainConfig = getDomainConfig(host);
 
   return {
-    title: domainConfig.titleDefault,
+    title: {
+      absolute: domainConfig.titleDefault,
+    },
     description: domainConfig.description,
     keywords: domainConfig.keywords,
     alternates: {
