@@ -17,8 +17,11 @@ import CardContent from '@mui/material/CardContent';
 
 // ----------------------------------------------------------------------
 
-const getPosterUrl = (path) =>
-  path ? `${process.env.NEXT_PUBLIC_TMDB_IMAGE_BASE_URL}${path}` : '/assets/placeholder.jpg';
+const getPosterUrl = (path) => {
+  if (!path) return '/assets/placeholder.jpg';
+  if (path.startsWith('http://') || path.startsWith('https://')) return path;
+  return `${process.env.NEXT_PUBLIC_TMDB_IMAGE_BASE_URL}${path}`;
+};
 
 // ----------------------------------------------------------------------
 
@@ -226,12 +229,18 @@ export function PostItem({ post, index = 0 }) {
             <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mt: 0.75, typography: 'caption', color: 'text.secondary' }}>
               <Stack direction="row" alignItems="center" spacing={0.5}>
                 <Iconify
-                  icon={type === 'tv' ? 'solar:tv-bold' : 'solar:videocamera-record-bold'}
+                  icon={
+                    type === 'game'
+                      ? 'solar:gamepad-bold'
+                      : type === 'tv'
+                      ? 'solar:tv-bold'
+                      : 'solar:videocamera-record-bold'
+                  }
                   width={13}
-                  sx={{ color: type === 'tv' ? 'info.main' : 'primary.main' }}
+                  sx={{ color: type === 'game' ? 'success.main' : type === 'tv' ? 'info.main' : 'primary.main' }}
                 />
                 <Box component="span" sx={{ textTransform: 'uppercase', fontSize: '0.68rem', fontWeight: 600, letterSpacing: 0.5 }}>
-                  {type === 'tv' ? 'Series' : 'Movie'}
+                  {type === 'game' ? 'Game' : type === 'tv' ? 'Series' : 'Movie'}
                 </Box>
               </Stack>
 
@@ -264,7 +273,9 @@ export function PostItemLatest({ post, index = 0 }) {
   const linkTo = paths.torrent.details(type, id, displayTitle);
 
   const backdropUrl = backdrop_path
-    ? `https://image.tmdb.org/t/p/original${backdrop_path}`
+    ? backdrop_path.startsWith('http://') || backdrop_path.startsWith('https://')
+      ? backdrop_path
+      : `https://image.tmdb.org/t/p/original${backdrop_path}`
     : getPosterUrl(post.poster_path);
 
   return (
@@ -430,7 +441,7 @@ export function PostItemLatest({ post, index = 0 }) {
                   letterSpacing: 0.5,
                 }}
               >
-                {type === 'tv' ? 'Series' : 'Movie'}
+                {type === 'game' ? 'Game' : type === 'tv' ? 'Series' : 'Movie'}
               </Box>
 
               {releaseYear && <span>• {releaseYear}</span>}

@@ -18,7 +18,15 @@ import Box from '@mui/material/Box';
 
 // ----------------------------------------------------------------------
 
-export function PostSearch({ query, results, onSearch, hrefItem, loading, sx }) {
+export function PostSearch({
+  query,
+  results,
+  onSearch,
+  hrefItem,
+  loading,
+  placeholder = 'Search movies & series...',
+  sx,
+}) {
   const theme = useTheme();
 
   const router = useRouter();
@@ -70,7 +78,7 @@ export function PostSearch({ query, results, onSearch, hrefItem, loading, sx }) 
       renderInput={(params) => (
         <TextField
           {...params}
-          placeholder="Search movies & series..."
+          placeholder={placeholder}
           onKeyUp={handleKeyUp}
           InputProps={{
             ...params.InputProps,
@@ -94,7 +102,9 @@ export function PostSearch({ query, results, onSearch, hrefItem, loading, sx }) 
         const parts = parse(displayTitle, matches);
 
         const posterUrl = item.poster_path
-          ? `https://image.tmdb.org/t/p/w92${item.poster_path}`
+          ? item.poster_path.startsWith('http://') || item.poster_path.startsWith('https://')
+            ? item.poster_path
+            : `https://image.tmdb.org/t/p/w92${item.poster_path}`
           : '';
 
         const year = new Date(item.release_date || item.first_air_date).getFullYear();

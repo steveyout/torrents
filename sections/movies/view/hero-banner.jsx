@@ -117,11 +117,13 @@ function HeroBannerItem({ item, isActive }) {
   const overview = item.overview || '';
   const rating = item.vote_average || 0;
 
-  // Determine if it's a movie or tv show for the path
-  const type = item.title ? 'movie' : 'tv';
+  // Determine if it's a movie, tv show, or game for the path
+  const type = item.media_type || (item.title ? 'movie' : 'tv');
 
   const backdropUrl = item.backdrop_path
-    ? `https://image.tmdb.org/t/p/original${item.backdrop_path}`
+    ? item.backdrop_path.startsWith('http://') || item.backdrop_path.startsWith('https://')
+      ? item.backdrop_path
+      : `https://image.tmdb.org/t/p/original${item.backdrop_path}`
     : '/fallback-backdrop.jpg';
 
   const handleTorrents = () => {
@@ -224,7 +226,13 @@ function HeroBannerItem({ item, isActive }) {
                 }}
               >
                 <Iconify
-                  icon={type === 'movie' ? 'fluent:movies-and-tv-20-regular' : 'iconoir:tv'}
+                  icon={
+                    type === 'game'
+                      ? 'solar:gamepad-bold'
+                      : type === 'movie'
+                      ? 'fluent:movies-and-tv-20-regular'
+                      : 'iconoir:tv'
+                  }
                   width={15}
                   sx={{ color: 'primary.light' }}
                 />

@@ -75,6 +75,23 @@ export function TorrentDetailView({
 
     const loadMediaDetails = async () => {
       try {
+        if (type === 'game') {
+          const cleanQuery = titleSlug ? decodeURIComponent(titleSlug).replace(/-/g, ' ') : '';
+          const qs = id ? `id=${encodeURIComponent(id)}` : `q=${encodeURIComponent(cleanQuery)}&limit=1`;
+          const res = await fetch(`/api/igdb?${qs}`);
+          const json = await res.json();
+          const gameData = json?.game || json?.games?.[0] || null;
+          if (!active) return;
+
+          if (!gameData) {
+            setError('Could not load IGDB details for this game.');
+          } else {
+            setMovieOrShow(gameData);
+            setRecommendations(gameData.similar_games || []);
+          }
+          return;
+        }
+
         let mediaId = id;
         if (!mediaId && titleSlug) {
           const cleanQuery = decodeURIComponent(titleSlug).replace(/-/g, ' ');
@@ -146,9 +163,10 @@ export function TorrentDetailView({
 
       try {
         const isTv = type === 'tv';
+        const isGame = type === 'game';
         const params = new URLSearchParams({
           q: searchTerm,
-          category: isTv ? 'tv' : 'movies',
+          category: isGame ? 'games' : isTv ? 'tv' : 'movies',
         });
 
         if (isTv) {
@@ -156,7 +174,7 @@ export function TorrentDetailView({
           if (tvSearchMode === 'episode') {
             params.set('episode', String(selectedEpisode));
           }
-        } else {
+        } else if (!isGame) {
           const year = movieOrShow?.release_date
             ? new Date(movieOrShow.release_date).getFullYear()
             : '';
@@ -190,6 +208,7 @@ export function TorrentDetailView({
   if (error || !movieOrShow) return <DetailError error={error} title={titleSlug} />;
 
   const isTv = type === 'tv';
+  const isGame = type === 'game';
   const displayTitle = movieOrShow.title || movieOrShow.name || '';
   const releaseDate = movieOrShow.release_date || movieOrShow.first_air_date;
   const releaseYear = releaseDate ? new Date(releaseDate).getFullYear() : null;
@@ -197,13 +216,21 @@ export function TorrentDetailView({
   const { runtime } = movieOrShow;
   const runtimeLabel = runtime ? `${Math.floor(runtime / 60)}h ${runtime % 60}m` : null;
   const genres = movieOrShow.genres || [];
+  const platforms = movieOrShow.platforms || [];
+  const developers = movieOrShow.developers || [];
+  const publishers = movieOrShow.publishers || [];
+  const screenshots = movieOrShow.screenshots || [];
   const cast = movieOrShow.credits?.cast?.slice(0, 8) || [];
 
   const backdrop = movieOrShow.backdrop_path
-    ? `https://image.tmdb.org/t/p/original${movieOrShow.backdrop_path}`
+    ? movieOrShow.backdrop_path.startsWith('http://') || movieOrShow.backdrop_path.startsWith('https://')
+      ? movieOrShow.backdrop_path
+      : `https://image.tmdb.org/t/p/original${movieOrShow.backdrop_path}`
     : '';
   const poster = movieOrShow.poster_path
-    ? `https://image.tmdb.org/t/p/w400${movieOrShow.poster_path}`
+    ? movieOrShow.poster_path.startsWith('http://') || movieOrShow.poster_path.startsWith('https://')
+      ? movieOrShow.poster_path
+      : `https://image.tmdb.org/t/p/w400${movieOrShow.poster_path}`
     : '';
 
   const seasons = movieOrShow.seasons?.filter((s) => s.season_number > 0) || [];
@@ -220,7 +247,7 @@ export function TorrentDetailView({
     ? `${streamBaseUrl}&season=${selectedSeason}&episode=${selectedEpisode}`
     : streamBaseUrl;
 
-  const savedInWatchlist = isInWatchlist(movieOrShow.id, isTv ? 'tv' : 'movie');
+  const savedInWatchlist = isInWatchlist(movieOrShow.id, isGame ? 'game' : isTv ? 'tv' : 'movie');
 
   const torrentScopeLabel = isTv
     ? tvSearchMode === 'pack'
@@ -286,7 +313,7 @@ export function TorrentDetailView({
                     width={18}
                   />
                 }
-                onClick={() => toggleWatchlist({ ...movieOrShow, type: isTv ? 'tv' : 'movie' })}
+                onClick={() => toggleWatchlist({ ...movieOrShow, type: isGame ? 'game' : isTv ? 'tv' : 'movie' })}
                 sx={{
                   color: 'common.white',
                   borderColor: alpha('#ffffff', 0.3),
@@ -298,24 +325,26 @@ export function TorrentDetailView({
                 {savedInWatchlist ? 'In Watchlist' : 'Save to Watchlist'}
               </Button>
 
-              <Button
-                component="a"
-                href={streamUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                variant="contained"
-                color="primary"
-                size="small"
-                startIcon={<Iconify icon="solar:play-circle-bold" width={20} />}
-                sx={{
-                  textTransform: 'none',
-                  fontWeight: 700,
-                  borderRadius: 2,
-                  px: 2,
-                }}
-              >
-                Stream on Youplex
-              </Button>
+              {!isGame && (
+                <Button
+                  component="a"
+                  href={streamUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  variant="contained"
+                  color="primary"
+                  size="small"
+                  startIcon={<Iconify icon="solar:play-circle-bold" width={20} />}
+                  sx={{
+                    textTransform: 'none',
+                    fontWeight: 700,
+                    borderRadius: 2,
+                    px: 2,
+                  }}
+                >
+                  Stream on Youplex
+                </Button>
+              )}
             </Stack>
           </Stack>
 
@@ -341,8 +370,8 @@ export function TorrentDetailView({
 
             <Stack spacing={2} sx={{ width: 1, minWidth: 0, color: 'common.white' }}>
               <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap alignItems="center">
-                <Label variant="filled" color="primary">
-                  {isTv ? 'TV Series' : 'Movie'}
+                <Label variant="filled" color={isGame ? 'success' : 'primary'}>
+                  {isGame ? 'Video Game' : isTv ? 'TV Series' : 'Movie'}
                 </Label>
 
                 {rating > 0 && (
@@ -377,6 +406,12 @@ export function TorrentDetailView({
                   <MetaItem icon="solar:calendar-mark-bold" label={fDate(releaseDate)} />
                 )}
                 {runtimeLabel && <MetaItem icon="solar:clock-circle-bold" label={runtimeLabel} />}
+                {isGame && developers.length > 0 && (
+                  <MetaItem icon="solar:code-bold" label={developers.join(', ')} />
+                )}
+                {isGame && publishers.length > 0 && (
+                  <MetaItem icon="solar:buildings-bold" label={publishers.join(', ')} />
+                )}
                 {isTv && movieOrShow.number_of_seasons > 0 && (
                   <MetaItem
                     icon="solar:layers-bold"
@@ -397,34 +432,55 @@ export function TorrentDetailView({
               {genres.length > 0 && (
                 <Stack direction="row" flexWrap="wrap" spacing={1} useFlexGap>
                   {genres.map((genre) => (
-                    <Chip key={genre.id} size="small" label={genre.name} variant="soft" />
+                    <Chip key={genre.id || genre.name} size="small" label={genre.name} variant="soft" />
                   ))}
                 </Stack>
               )}
 
-              <Box sx={{ pt: 1.5 }}>
-                <Button
-                  component="a"
-                  href={streamUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  variant="contained"
-                  color="primary"
-                  size="large"
-                  startIcon={<Iconify icon="solar:play-bold" width={22} />}
-                  sx={{
-                    px: 3.5,
-                    py: 1.25,
-                    borderRadius: 2,
-                    fontWeight: 800,
-                    fontSize: '1rem',
-                    textTransform: 'none',
-                    width: { xs: 1, sm: 'auto' },
-                  }}
-                >
-                  {isTv ? `Stream S${selectedSeason}E${selectedEpisode} on Youplex` : 'Stream Now on Youplex'}
-                </Button>
-              </Box>
+              {isGame && platforms.length > 0 && (
+                <Stack direction="row" flexWrap="wrap" spacing={0.75} useFlexGap>
+                  {platforms.map((plat) => (
+                    <Chip
+                      key={plat}
+                      size="small"
+                      label={plat}
+                      variant="outlined"
+                      sx={{
+                        color: 'common.white',
+                        borderColor: alpha('#ffffff', 0.25),
+                        fontSize: '0.72rem',
+                        fontWeight: 600,
+                      }}
+                    />
+                  ))}
+                </Stack>
+              )}
+
+              {!isGame && (
+                <Box sx={{ pt: 1.5 }}>
+                  <Button
+                    component="a"
+                    href={streamUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    variant="contained"
+                    color="primary"
+                    size="large"
+                    startIcon={<Iconify icon="solar:play-bold" width={22} />}
+                    sx={{
+                      px: 3.5,
+                      py: 1.25,
+                      borderRadius: 2,
+                      fontWeight: 800,
+                      fontSize: '1rem',
+                      textTransform: 'none',
+                      width: { xs: 1, sm: 'auto' },
+                    }}
+                  >
+                    {isTv ? `Stream S${selectedSeason}E${selectedEpisode} on Youplex` : 'Stream Now on Youplex'}
+                  </Button>
+                </Box>
+              )}
             </Stack>
           </Stack>
         </Container>
@@ -586,6 +642,43 @@ export function TorrentDetailView({
           {/* Ad Placement */}
           <AdPair sx={{ my: 3 }} />
 
+          {/* Game Screenshots Section */}
+          {isGame && screenshots.length > 0 && (
+            <Box>
+              <Typography variant="h5" sx={{ mb: 2, fontWeight: 700 }}>
+                Screenshots
+              </Typography>
+              <Box
+                sx={{
+                  display: 'grid',
+                  gridTemplateColumns: {
+                    xs: '1fr',
+                    sm: 'repeat(2, 1fr)',
+                    md: 'repeat(3, 1fr)',
+                  },
+                  gap: 2,
+                }}
+              >
+                {screenshots.slice(0, 6).map((src, i) => (
+                  <Box
+                    key={src}
+                    component="img"
+                    src={src}
+                    alt={`${displayTitle} screenshot ${i + 1}`}
+                    loading="lazy"
+                    sx={{
+                      width: 1,
+                      aspectRatio: '16 / 9',
+                      objectFit: 'cover',
+                      borderRadius: 2,
+                      border: `1px solid ${theme.palette.divider}`,
+                    }}
+                  />
+                ))}
+              </Box>
+            </Box>
+          )}
+
           {/* Cast Section */}
           {cast.length > 0 && (
             <Box>
@@ -634,7 +727,7 @@ export function TorrentDetailView({
           {recommendations.length > 0 && (
             <Box sx={{ pt: 2 }}>
               <Typography variant="h5" sx={{ mb: 2.5, fontWeight: 700 }}>
-                You May Also Like
+                {isGame ? 'Similar Games' : 'You May Also Like'}
               </Typography>
               <Box
                 sx={{
