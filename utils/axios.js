@@ -57,5 +57,6 @@ export const endpoints = {
     search: '/search/multi',
     credits: (type, id) => `/${type}/${id}/credits`,
     recommendations: (type, id) => `/${type}/${id}/recommendations`,
+    season: (tvId, seasonNumber) => `/tv/${tvId}/season/${seasonNumber}`,
   },
 };

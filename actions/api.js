@@ -169,3 +169,22 @@ export async function getRecommendations(type, id) {
   setCached(cacheKey, res.data);
   return res.data;
 }
+
+// ----------------------------------------------------------------------
+
+/**
+ * Get TV Season Details (episodes list, air dates, names)
+ * @param {string|number} tvId
+ * @param {string|number} seasonNumber
+ */
+export async function getSeasonDetails(tvId, seasonNumber) {
+  if (!tvId || seasonNumber === undefined || seasonNumber === null) return null;
+
+  const cacheKey = `season_${tvId}_${seasonNumber}`;
+  const cached = getCached(cacheKey);
+  if (cached) return cached;
+
+  const res = await axios.get(endpoints.tmdb.season(tvId, seasonNumber));
+  setCached(cacheKey, res.data);
+  return res.data;
+}

@@ -9,7 +9,8 @@ export const formatSize = (bytes?: number | string): string => {
 
   const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
   const i = Math.floor(Math.log(num) / Math.log(1024));
-  return (num / Math.pow(1024, Math.max(i - 1, 0))).toFixed(1) + ' ' + sizes[Math.max(i - 1, 0)];
+  const idx = Math.min(Math.max(i, 0), sizes.length - 1);
+  return (num / Math.pow(1024, idx)).toFixed(1) + ' ' + sizes[idx];
 };
 
 export const formatSeeds = (seeders?: number, peers?: number): string => {

@@ -14,15 +14,15 @@ export async function generateMetadata() {
 
   return {
     title: {
-      absolute: `Game Torrents - Download PC, Repack & Console Games | ${domainConfig.brand}`,
+      absolute: `Game Torrents - Discover & Download PC & Indie Games | ${domainConfig.brand}`,
     },
-    description: `Download verified PC games, FitGirl/DODI repacks, and console game torrents with fast seeds on ${domainConfig.brand}.`,
+    description: `Discover top-rated PC and indie games via IGDB and search verified game torrents with fast seeds on ${domainConfig.brand}.`,
     alternates: {
       canonical: `${domainConfig.baseUrl}/games`,
     },
     openGraph: {
       title: `Game Torrents - ${domainConfig.brand}`,
-      description: `Download verified PC games and repacks on ${domainConfig.brand}.`,
+      description: `Discover top-rated PC and indie games on ${domainConfig.brand}.`,
       url: `${domainConfig.baseUrl}/games`,
       siteName: domainConfig.brand,
     },

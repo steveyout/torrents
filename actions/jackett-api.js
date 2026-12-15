@@ -17,7 +17,7 @@ export async function searchTorrents({
   if (category) params.set('category', category);
   if (year) params.set('year', String(year));
   if (season) params.set('season', String(season));
-  if (ep) params.set('ep', String(ep));
+  if (ep) params.set('episode', String(ep));
   if (indexers) params.set('indexers', Array.isArray(indexers) ? indexers.join(',') : indexers);
   if (limit) params.set('limit', String(limit));
 

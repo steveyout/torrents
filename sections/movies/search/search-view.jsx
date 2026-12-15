@@ -7,6 +7,7 @@ import { m, AnimatePresence } from 'framer-motion';
 import { useDebounce } from '@/hooks/use-debounce';
 import { useRouter, useSearchParams } from '@/routes/hooks';
 import { SearchNotFound } from '@/components/search-not-found';
+import { TorrentTable } from '@/components/torrents';
 import { getMovies, getTrending, searchMedia } from '@/actions/api';
 import { SliderRow } from '@/components/slider-row/slider-row';
 import { useRef, useMemo, useState, useEffect, useCallback } from 'react';
@@ -59,6 +60,7 @@ const RESULT_TYPES = [
   { key: 'all', label: 'All' },
   { key: 'movie', label: 'Movies' },
   { key: 'tv', label: 'TV Shows' },
+  { key: 'torrents', label: 'Direct Torrents' },
 ];
 
 const SORT_OPTIONS = [
@@ -91,6 +93,9 @@ export function SearchView({ initialQuery = '' }) {
   const [sortBy, setSortBy] = useState('relevance');
   const [sortAnchorEl, setSortAnchorEl] = useState(null);
   const [recentSearches, setRecentSearches] = useState([]);
+  const [directTorrents, setDirectTorrents] = useState([]);
+  const [torrentsLoading, setTorrentsLoading] = useState(false);
+  const [torrentsError, setTorrentsError] = useState(null);
 
   const debouncedQuery = useDebounce(draft, 350);
 
@@ -210,7 +215,37 @@ export function SearchView({ initialQuery = '' }) {
       pageRef.current = 1;
       setAllResults([]);
       setTotalResults(0);
+      setDirectTorrents([]);
+      setTorrentsError(null);
       setLoading(false);
+      setTorrentsLoading(false);
+      return;
+    }
+
+    if (urlType === 'torrents') {
+      const seq = requestSeq.current + 1;
+      requestSeq.current = seq;
+      setTorrentsLoading(true);
+      setTorrentsError(null);
+
+      fetch(`/api/torrents?q=${encodeURIComponent(q)}&limit=50`)
+        .then(async (res) => {
+          if (!res.ok) throw new Error('Failed to fetch torrents');
+          return res.json();
+        })
+        .then((data) => {
+          if (requestSeq.current !== seq) return;
+          setDirectTorrents(data?.torrents || []);
+          saveRecentSearch(q);
+        })
+        .catch((err) => {
+          if (requestSeq.current !== seq) return;
+          setDirectTorrents([]);
+          setTorrentsError(err?.message || 'Unable to connect to torrent indexers');
+        })
+        .finally(() => {
+          if (requestSeq.current === seq) setTorrentsLoading(false);
+        });
       return;
     }
 
@@ -235,7 +270,7 @@ export function SearchView({ initialQuery = '' }) {
       .finally(() => {
         if (requestSeq.current === seq) setLoading(false);
       });
-  }, [debouncedQuery, saveRecentSearch]);
+  }, [debouncedQuery, urlType, saveRecentSearch]);
 
   const visibleResults = useMemo(() => {
     let list = urlType === 'all' ? allResults : allResults.filter((item) => item.media_type === urlType);
@@ -308,8 +343,9 @@ export function SearchView({ initialQuery = '' }) {
   };
 
   const showIdle = debouncedQuery.trim().length < 2;
-  const showNotFound = !loading && !loadingMore && !showIdle && visibleResults.length === 0;
-  const hasMore = totalResults > 0 && allResults.length < totalResults && !loading;
+  const isTorrentMode = urlType === 'torrents';
+  const showNotFound = !isTorrentMode && !loading && !loadingMore && !showIdle && visibleResults.length === 0;
+  const hasMore = !isTorrentMode && totalResults > 0 && allResults.length < totalResults && !loading;
 
   const gridStyles = {
     display: 'grid',
@@ -613,6 +649,34 @@ export function SearchView({ initialQuery = '' }) {
       transition={{ duration: 0.4, ease: motionEase }}
     >
       <SearchNotFound query={debouncedQuery.trim()} sx={{ py: 6 }} />
+      <Stack alignItems="center" sx={{ mt: -2, pb: 4 }}>
+        <Button
+          variant="contained"
+          color="primary"
+          startIcon={<Iconify icon="solar:magnet-bold" width={18} />}
+          onClick={() => handleChangeType('torrents')}
+          sx={{ borderRadius: 2, fontWeight: 700, textTransform: 'none' }}
+        >
+          Search Direct Torrents for &quot;{debouncedQuery.trim()}&quot;
+        </Button>
+      </Stack>
+    </m.div>
+  );
+
+  const renderDirectTorrents = (
+    <m.div
+      key="torrents"
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.4, ease: motionEase }}
+    >
+      <TorrentTable
+        torrents={directTorrents}
+        title={`Direct Torrents for "${debouncedQuery.trim()}"`}
+        isLoading={torrentsLoading}
+        error={torrentsError}
+      />
     </m.div>
   );
 
@@ -837,7 +901,15 @@ export function SearchView({ initialQuery = '' }) {
 
       <Box sx={{ mt: { xs: 4, sm: 6 } }}>
         <AnimatePresence mode="wait" initial={false}>
-          {showIdle ? renderIdle : loading ? renderLoading : showNotFound ? renderEmpty : renderResults}
+          {showIdle
+            ? renderIdle
+            : isTorrentMode
+              ? renderDirectTorrents
+              : loading
+                ? renderLoading
+                : showNotFound
+                  ? renderEmpty
+                  : renderResults}
         </AnimatePresence>
       </Box>
     </Container>

@@ -12,7 +12,6 @@ import Container from '@mui/material/Container';
 import TextField from '@mui/material/TextField';
 import InputAdornment from '@mui/material/InputAdornment';
 import Typography from '@mui/material/Typography';
-import { alpha, useTheme } from '@mui/material/styles';
 
 export function CategoryView({
   category,
@@ -20,13 +19,22 @@ export function CategoryView({
   subtitle,
   icon,
   quickFilters = [],
+  externalQuery = '',
+  topSlot = null,
 }) {
-  const theme = useTheme();
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(externalQuery);
+  const [submittedQuery, setSubmittedQuery] = useState(externalQuery);
   const [activeFilter, setActiveFilter] = useState('');
   const [torrents, setTorrents] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
+
+  useEffect(() => {
+    if (externalQuery) {
+      setQuery(externalQuery);
+      setSubmittedQuery(externalQuery);
+    }
+  }, [externalQuery]);
 
   const fetchTorrents = useCallback(
     async (searchTerm) => {
@@ -55,25 +63,24 @@ export function CategoryView({
     [category]
   );
 
+  // Single source of truth for triggering fetches (avoids double-fetching on filter clicks)
   useEffect(() => {
-    const finalSearch = activeFilter ? `${query} ${activeFilter}`.trim() : query;
+    const finalSearch = activeFilter ? `${submittedQuery} ${activeFilter}`.trim() : submittedQuery;
     fetchTorrents(finalSearch);
-  }, [category, activeFilter, fetchTorrents]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [category, activeFilter, submittedQuery, fetchTorrents]);
 
   const handleSearchSubmit = (e) => {
     if (e) e.preventDefault();
-    const finalSearch = activeFilter ? `${query} ${activeFilter}`.trim() : query;
-    fetchTorrents(finalSearch);
+    if (query === submittedQuery) {
+      const finalSearch = activeFilter ? `${query} ${activeFilter}`.trim() : query;
+      fetchTorrents(finalSearch);
+    } else {
+      setSubmittedQuery(query);
+    }
   };
 
   const handleFilterClick = (filter) => {
-    if (activeFilter === filter) {
-      setActiveFilter('');
-      fetchTorrents(query);
-    } else {
-      setActiveFilter(filter);
-      fetchTorrents(query ? `${query} ${filter}` : filter);
-    }
+    setActiveFilter((prev) => (prev === filter ? '' : filter));
   };
 
   return (
@@ -90,6 +97,9 @@ export function CategoryView({
           {subtitle}
         </Typography>
       </Stack>
+
+      {/* Optional top slot (e.g. IGDB discovery grid on /games) */}
+      {topSlot}
 
       {/* Quick Filters */}
       {quickFilters.length > 0 && (
@@ -150,10 +160,10 @@ export function CategoryView({
         </Stack>
       </Box>
 
-      {/* Results */}
+      {/* Results Table */}
       <TorrentTable
         torrents={torrents}
-        title={query ? `Results for "${query}"` : `Top ${title}`}
+        title={submittedQuery ? `Results for "${submittedQuery}"` : `Latest ${title}`}
         isLoading={isLoading}
         error={error}
       />

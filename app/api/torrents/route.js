@@ -1,5 +1,13 @@
 import { NextResponse } from 'next/server';
 import { getDomainConfig } from '@/config/domains';
+import { parseTorznabXml } from '@/utils/torznab-parser';
+import {
+  checkRateLimit,
+  extractClientIp,
+  isIndexerTripped,
+  recordIndexerSuccess,
+  recordIndexerFailure,
+} from '@/utils/api-guard';
 
 // ----------------------------------------------------------------------
 
@@ -12,7 +20,7 @@ const JACKETT_URL =
 const JACKETT_KEY =
   process.env.JACKETT_API_KEY ||
   process.env.NEXT_PUBLIC_JACKETT_API_KEY ||
-  'quso5pnjk22smvl7f50l6q0mire0mr7q';
+  '';
 
 // Category mapping to primary Torznab category numbers (single IDs to avoid tracker query parsing errors)
 const CATEGORY_MAP = {
@@ -26,7 +34,7 @@ const CATEGORY_MAP = {
 };
 
 // All verified healthy, working indexers
-const ALL_WORKING_INDEXERS = [
+export const ALL_WORKING_INDEXERS = [
   'thepiratebay',
   'torrentgalaxyclone',
   'yts',
@@ -75,23 +83,40 @@ function setCached(key, data) {
 // ----------------------------------------------------------------------
 
 export async function GET(request) {
+  const clientIp = extractClientIp(request);
+  const rate = checkRateLimit(`torrents:${clientIp}`, { maxRequests: 40, windowMs: 60_000 });
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { success: false, error: 'Rate limit exceeded. Please try again shortly.', torrents: [] },
+      {
+        status: 429,
+        headers: { 'Retry-After': String(Math.max(1, Math.ceil((rate.resetAt - Date.now()) / 1000))) },
+      }
+    );
+  }
+
+  if (!JACKETT_KEY) {
+    return NextResponse.json(
+      { success: false, error: 'Jackett API key is not configured on the server.', torrents: [] },
+      { status: 503 }
+    );
+  }
+
   const { searchParams } = new URL(request.url);
   const q = searchParams.get('q') || '';
   const category = (searchParams.get('category') || 'all').toLowerCase();
   const year = searchParams.get('year') || '';
   const season = searchParams.get('season') || '';
-  const episode = searchParams.get('episode') || '';
-  const limit = parseInt(searchParams.get('limit') || '40', 10);
+  const episode = searchParams.get('episode') || searchParams.get('ep') || '';
+  const limit = Math.min(Math.max(parseInt(searchParams.get('limit') || '40', 10) || 40, 1), 100);
   const isDebug = searchParams.get('debug') === 'true';
 
-  // Resolve active domain to prioritize branding indexers (TPB for thepiratebay.cyou, TGx for torrentgalaxy.monster)
   const host =
     request.headers.get('x-forwarded-host') ||
     request.headers.get('host') ||
     '';
   const domainConfig = getDomainConfig(host);
 
-  // Environment and request indexer configuration
   const requestedIndexers = (searchParams.get('indexers') || searchParams.get('indexer') || '').trim();
 
   // Construct query string
@@ -110,7 +135,7 @@ export async function GET(request) {
 
   // Handle empty search for non-movie categories (e.g. Games, Music, Books on home tabs)
   if (!finalSearchQuery) {
-    if (category === 'games') finalSearchQuery = 'repack';
+    if (category === 'games') finalSearchQuery = 'PC';
     else if (category === 'music') finalSearchQuery = 'flac';
     else if (category === 'audio') finalSearchQuery = 'audiobook';
     else if (category === 'books') finalSearchQuery = 'epub';
@@ -120,7 +145,9 @@ export async function GET(request) {
   if (!isDebug) {
     const cachedData = getCached(cacheKey);
     if (cachedData && cachedData.torrents && cachedData.torrents.length > 0) {
-      return NextResponse.json(cachedData);
+      return NextResponse.json(cachedData, {
+        headers: { 'Cache-Control': 'public, s-maxage=120, stale-while-revalidate=300' },
+      });
     }
   }
 
@@ -145,11 +172,15 @@ export async function GET(request) {
     targetIndexers = candidateIndexers.slice(0, 5);
   }
 
+  // Filter out indexers whose circuit breaker is currently open (fallback to all if every one is tripped)
+  const healthyIndexers = targetIndexers.filter((idx) => !isIndexerTripped(idx));
+  const activeIndexers = healthyIndexers.length > 0 ? healthyIndexers : targetIndexers;
+
   try {
     const allItems = [];
     const queriedIndexers = [];
+    const indexerStats = [];
 
-    // Helper to fetch from a single indexer safely with VPS localhost fallback
     const fetchIndexer = async (indexerId, queryStr, useCat = true) => {
       const candidateBaseUrls = [
         JACKETT_URL,
@@ -160,6 +191,7 @@ export async function GET(request) {
 
       let lastError = null;
       let lastStatus = null;
+      const startedAt = Date.now();
 
       for (const baseUrl of candidateBaseUrls) {
         try {
@@ -168,7 +200,6 @@ export async function GET(request) {
           url.searchParams.set('t', 'search');
           if (queryStr) url.searchParams.set('q', queryStr);
 
-          // Only pass category if the tracker supports it cleanly (skip for YTS, TPB, TGx with text search)
           if (
             useCat &&
             catCode &&
@@ -195,23 +226,32 @@ export async function GET(request) {
 
           const xmlText = await res.text();
           const items = parseTorznabXml(xmlText, indexerId);
-          return { indexer: indexerId, count: items.length, items, usedUrl: baseUrl };
+          const latencyMs = Date.now() - startedAt;
+          recordIndexerSuccess(indexerId, latencyMs);
+          return { indexer: indexerId, count: items.length, items, usedUrl: baseUrl, latencyMs, ok: true };
         } catch (err) {
           lastError = `${err.message} from ${baseUrl}`;
         }
       }
 
-      return { indexer: indexerId, items: [], error: lastError, status: lastStatus };
+      const latencyMs = Date.now() - startedAt;
+      recordIndexerFailure(indexerId);
+      return { indexer: indexerId, count: 0, items: [], error: lastError, status: lastStatus, latencyMs, ok: false };
     };
 
-    // Query target indexers in parallel
-    const fetchPromises = targetIndexers.map((indexerId) => fetchIndexer(indexerId, finalSearchQuery, true));
+    const fetchPromises = activeIndexers.map((indexerId) => fetchIndexer(indexerId, finalSearchQuery, true));
     const results = await Promise.allSettled(fetchPromises);
     const debugDetails = [];
 
     for (const r of results) {
       if (r.status === 'fulfilled' && r.value) {
         queriedIndexers.push(r.value.indexer);
+        indexerStats.push({
+          indexer: r.value.indexer,
+          count: r.value.count || 0,
+          latencyMs: r.value.latencyMs || 0,
+          ok: Boolean(r.value.ok),
+        });
         debugDetails.push({
           indexer: r.value.indexer,
           count: r.value.items?.length || 0,
@@ -236,7 +276,7 @@ export async function GET(request) {
 
       for (const fallbackQ of fallbackCandidates) {
         if (allItems.length > 0) break;
-        const fallbackPromises = targetIndexers.slice(0, 3).map((indexerId) => fetchIndexer(indexerId, fallbackQ, false));
+        const fallbackPromises = activeIndexers.slice(0, 3).map((indexerId) => fetchIndexer(indexerId, fallbackQ, false));
         const fallbackRes = await Promise.allSettled(fallbackPromises);
         for (const fb of fallbackRes) {
           if (fb.status === 'fulfilled' && fb.value && fb.value.items?.length > 0) {
@@ -268,6 +308,7 @@ export async function GET(request) {
       query: finalSearchQuery,
       category,
       indexers: queriedIndexers,
+      indexerStats,
       total: uniqueItems.length,
       torrents: uniqueItems.slice(0, limit),
     };
@@ -283,7 +324,9 @@ export async function GET(request) {
       setCached(cacheKey, finalResults);
     }
 
-    return NextResponse.json(finalResults);
+    return NextResponse.json(finalResults, {
+      headers: isDebug ? undefined : { 'Cache-Control': 'public, s-maxage=120, stale-while-revalidate=300' },
+    });
   } catch (err) {
     console.error('[API Torrents Error]:', err);
     return NextResponse.json(
@@ -291,136 +334,4 @@ export async function GET(request) {
       { status: 500 }
     );
   }
-}
-
-// Helper to parse Torznab RSS XML
-function parseTorznabXml(xmlText, indexerName) {
-  if (!xmlText || typeof xmlText !== 'string') return [];
-
-  const items = [];
-  const itemMatches = xmlText.match(/<item[\s\S]*?<\/item>/gi) || [];
-
-  for (const itemXml of itemMatches) {
-    const getTag = (tag) => {
-      const match = itemXml.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'i'));
-      return match ? match[1].trim().replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1') : '';
-    };
-
-    const getAttr = (name) => {
-      const match =
-        itemXml.match(new RegExp(`<torznab:attr[^>]*name=["']${name}["'][^>]*value=["']([^"']*)["']`, 'i')) ||
-        itemXml.match(new RegExp(`<torznab:attr[^>]*value=["']([^"']*)["'][^>]*name=["']${name}["']`, 'i'));
-      return match ? match[1] : '';
-    };
-
-    const enclosureMatch = itemXml.match(/<enclosure[^>]*url=["']([^"']*)["']/i);
-    const enclosureUrl = enclosureMatch ? enclosureMatch[1].replace(/&amp;/g, '&') : '';
-
-    const title = getTag('title');
-    const rawLink = getTag('link');
-    const link = rawLink ? rawLink.replace(/&amp;/g, '&') : '';
-    const rawSize = getTag('size') || getAttr('size');
-    const pubDate = getTag('pubDate');
-    const seeders = parseInt(getAttr('seeders') || '0', 10);
-    const peers = parseInt(getAttr('peers') || '0', 10);
-    const leechers = peers > seeders ? peers - seeders : 0;
-    const rawMagnet = getAttr('magneturl') || (link.startsWith('magnet:') ? link : '');
-    const magnetUrl = rawMagnet ? rawMagnet.replace(/&amp;/g, '&') : '';
-    const rawDownload = link.startsWith('http') ? link : enclosureUrl;
-    const directUrl = rawDownload ? rawDownload.replace(/&amp;/g, '&') : '';
-
-    const category = getAttr('category') || getTag('category');
-    const infoHash = getAttr('infohash') || extractInfoHash(magnetUrl);
-
-    // Format pubDate as standard ISO 8601 string for robust frontend parsing & age calculations
-    let formattedPubDate = '';
-    if (pubDate) {
-      const d = new Date(pubDate);
-      if (!isNaN(d.getTime())) {
-        formattedPubDate = d.toISOString();
-      } else {
-        formattedPubDate = pubDate;
-      }
-    }
-
-    // Pass directUrl/magnetUrl and infohash to download endpoint
-    const targetDirect = directUrl || magnetUrl || '';
-    const downloadUrl = targetDirect
-      ? `/api/torrents/download?url=${encodeURIComponent(targetDirect)}&title=${encodeURIComponent(title)}&hash=${encodeURIComponent(infoHash || '')}`
-      : '';
-
-    const actualIndexer = getTag('jackettindexer') || indexerName;
-
-    if (title && (magnetUrl || directUrl)) {
-      items.push({
-        id: infoHash || `${title}-${seeders}-${rawSize}`,
-        title,
-        cleanTitle: cleanTorrentTitle(title),
-        size: formatBytes(rawSize),
-        rawSize: parseInt(rawSize, 10) || 0,
-        pubDate: formattedPubDate,
-        seeders,
-        peers,
-        leechers,
-        magnetUrl,
-        downloadUrl,
-        directUrl,
-        infoHash,
-        category: formatCategory(category),
-        indexer: formatIndexerName(actualIndexer),
-        resolution: detectResolution(title),
-        health: seeders >= 10 ? 'healthy' : seeders >= 3 ? 'warning' : 'low',
-      });
-    }
-  }
-
-  return items;
-}
-
-function extractInfoHash(magnet) {
-  if (!magnet) return '';
-  const match = magnet.match(/urn:btih:([a-zA-Z0-9]+)/i);
-  return match ? match[1].toLowerCase() : '';
-}
-
-function cleanTorrentTitle(title) {
-  if (!title) return '';
-  return title
-    .replace(/\b(1080p|720p|2160p|4k|uhd|hdr|hevc|x264|x265|aac|dts|bluray|web-dl|webrip|brrip|repack)\b/gi, '')
-    .replace(/[\[\]._-]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function formatBytes(bytes) {
-  const num = parseInt(bytes, 10);
-  if (!num || isNaN(num) || num === 0) return 'Unknown';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  const i = Math.floor(Math.log(num) / Math.log(1024));
-  return `${(num / Math.pow(1024, i)).toFixed(2)} ${units[i]}`;
-}
-
-function detectResolution(title) {
-  const t = (title || '').toUpperCase();
-  if (t.includes('2160P') || t.includes('4K') || t.includes('UHD')) return '4K UHD';
-  if (t.includes('1080P') || t.includes('FHD')) return '1080p';
-  if (t.includes('720P') || t.includes('HD')) return '720p';
-  return 'HD';
-}
-
-function formatIndexerName(name) {
-  if (!name) return 'Tracker';
-  const clean = name.replace(/clone/i, '').replace(/[^a-zA-Z0-9]/g, '');
-  return clean.charAt(0).toUpperCase() + clean.slice(1);
-}
-
-function formatCategory(cat) {
-  if (!cat) return '';
-  const c = String(cat);
-  if (c.startsWith('2')) return 'Movie';
-  if (c.startsWith('5')) return 'TV Show';
-  if (c.startsWith('1') || c.startsWith('4')) return 'Game';
-  if (c.startsWith('3')) return 'Audio';
-  if (c.startsWith('7')) return 'Book';
-  return '';
 }

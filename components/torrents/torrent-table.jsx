@@ -5,6 +5,8 @@ import { fDate, fAge } from '@/utils/format-time';
 import { fData } from '@/utils/format-number';
 import { Iconify } from '@/components/iconify';
 import { trackDownload } from '@/utils/gtag';
+import { parseReleaseMetadata } from '@/utils/torznab-parser';
+import { useTorrentQueue } from '@/hooks/use-torrent-queue';
 
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
@@ -14,6 +16,7 @@ import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Paper from '@mui/material/Paper';
 import Button from '@mui/material/Button';
+import Collapse from '@mui/material/Collapse';
 import Tooltip from '@mui/material/Tooltip';
 import TableRow from '@mui/material/TableRow';
 import TableBody from '@mui/material/TableBody';
@@ -27,8 +30,18 @@ import TableContainer from '@mui/material/TableContainer';
 import InputAdornment from '@mui/material/InputAdornment';
 import TablePagination from '@mui/material/TablePagination';
 import CircularProgress from '@mui/material/CircularProgress';
+import { alpha } from '@mui/material/styles';
 
 // ----------------------------------------------------------------------
+
+const QUICK_FILTER_CHIPS = [
+  { id: 'all', label: 'All' },
+  { id: '4k', label: '4K' },
+  { id: '1080p', label: '1080p' },
+  { id: '720p', label: '720p' },
+  { id: 'x265', label: 'x265' },
+  { id: 'healthy', label: 'Healthy (10+)' },
+];
 
 function descendingComparator(a, b, property) {
   if (property === 'rawSize' || property === 'seeders' || property === 'leechers') {
@@ -60,6 +73,14 @@ function getComparator(order, property) {
     : (a, b) => -descendingComparator(a, b, property);
 }
 
+function scoreRelease(t) {
+  const seeds = Number(t.seeders) || 0;
+  const leechers = Math.max(Number(t.leechers) || 0, 1);
+  const ratioBonus = Math.min(seeds / leechers, 10) * 5;
+  const sizeBonus = t.rawSize > 200 * 1024 * 1024 && t.rawSize < 35 * 1024 ** 3 ? 10 : 0;
+  return seeds + ratioBonus + sizeBonus;
+}
+
 // ----------------------------------------------------------------------
 
 export function TorrentTable({
@@ -81,13 +102,35 @@ export function TorrentTable({
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(defaultRowsPerPage);
 
-  // In-table quick filter
+  // Quick chip & text filter
+  const [quickFilter, setQuickFilter] = useState('all');
   const [filterQuery, setFilterQuery] = useState('');
+  const [queueOpen, setQueueOpen] = useState(false);
+
+  const { queue, toggleQueue, isInQueue, removeFromQueue, clearQueue, copyAllMagnets } = useTorrentQueue();
+
+  // Enrich items with parsed metadata once
+  const enrichedTorrents = useMemo(
+    () =>
+      torrents.map((item) => {
+        const parsed = parseReleaseMetadata(item.title || '');
+        return {
+          ...item,
+          resolution: item.resolution && item.resolution !== 'HD' ? item.resolution : parsed.resolution,
+          codec: item.codec ?? parsed.codec,
+          source: item.source ?? parsed.source,
+          hdr: item.hdr ?? parsed.hdr,
+          audio: item.audio ?? parsed.audio,
+          isSeasonPack: item.isSeasonPack ?? parsed.isSeasonPack,
+        };
+      }),
+    [torrents]
+  );
 
   // Reset page when torrents dataset or filter changes
   useEffect(() => {
     setPage(0);
-  }, [torrents, filterQuery]);
+  }, [torrents, filterQuery, quickFilter]);
 
   const handleRequestSort = (property) => {
     const isAsc = orderBy === property && order === 'asc';
@@ -104,17 +147,62 @@ export function TorrentTable({
     setPage(0);
   };
 
+  // Pick Best Releases (top healthy 1080p and/or 4K)
+  const bestReleases = useMemo(() => {
+    if (!enrichedTorrents.length) return [];
+    const healthyPool = enrichedTorrents.filter((t) => (t.seeders || 0) >= 3);
+    const pool = healthyPool.length > 0 ? healthyPool : enrichedTorrents;
+
+    const best1080 = [...pool]
+      .filter((t) => (t.resolution || '').toLowerCase() === '1080p')
+      .sort((a, b) => scoreRelease(b) - scoreRelease(a))[0];
+
+    const best4k = [...pool]
+      .filter((t) => (t.resolution || '').toLowerCase().includes('4k'))
+      .sort((a, b) => scoreRelease(b) - scoreRelease(a))[0];
+
+    const picks = [];
+    if (best1080) picks.push({ label: 'Best 1080p', torrent: best1080 });
+    if (best4k) picks.push({ label: 'Best 4K UHD', torrent: best4k });
+
+    if (picks.length === 0) {
+      const topOverall = [...pool].sort((a, b) => scoreRelease(b) - scoreRelease(a))[0];
+      if (topOverall) picks.push({ label: 'Top Seeded', torrent: topOverall });
+    }
+    return picks;
+  }, [enrichedTorrents]);
+
   // Filtered and sorted data
   const filteredTorrents = useMemo(() => {
-    if (!filterQuery.trim()) return torrents;
-    const q = filterQuery.toLowerCase().trim();
-    return torrents.filter((item) => {
-      const matchTitle = (item.title || '').toLowerCase().includes(q);
-      const matchIndexer = (item.indexer || item.tracker || '').toLowerCase().includes(q);
-      const matchRes = (item.resolution || '').toLowerCase().includes(q);
-      return matchTitle || matchIndexer || matchRes;
-    });
-  }, [torrents, filterQuery]);
+    let list = enrichedTorrents;
+
+    if (quickFilter !== 'all') {
+      list = list.filter((item) => {
+        const res = (item.resolution || '').toLowerCase();
+        const codec = (item.codec || '').toLowerCase();
+        if (quickFilter === '4k') return res.includes('4k') || res.includes('2160');
+        if (quickFilter === '1080p') return res.includes('1080');
+        if (quickFilter === '720p') return res.includes('720');
+        if (quickFilter === 'x265') return codec === 'x265';
+        if (quickFilter === 'healthy') return (item.seeders || 0) >= 10;
+        return true;
+      });
+    }
+
+    if (filterQuery.trim()) {
+      const q = filterQuery.toLowerCase().trim();
+      list = list.filter((item) => {
+        const matchTitle = (item.title || '').toLowerCase().includes(q);
+        const matchIndexer = (item.indexer || item.tracker || '').toLowerCase().includes(q);
+        const matchRes = (item.resolution || '').toLowerCase().includes(q);
+        const matchCodec = (item.codec || '').toLowerCase().includes(q);
+        const matchSource = (item.source || '').toLowerCase().includes(q);
+        return matchTitle || matchIndexer || matchRes || matchCodec || matchSource;
+      });
+    }
+
+    return list;
+  }, [enrichedTorrents, quickFilter, filterQuery]);
 
   const sortedTorrents = useMemo(
     () => [...filteredTorrents].sort(getComparator(order, orderBy)),
@@ -136,21 +224,20 @@ export function TorrentTable({
       }
     } catch {
       // Fallback method
-      const textArea = document.createElement('textarea');
-      textArea.value = text;
-      textArea.style.position = 'fixed';
-      textArea.style.opacity = '0';
-      document.body.appendChild(textArea);
-      textArea.focus();
-      textArea.select();
-      try {
-        document.execCommand('copy');
-      } finally {
-        document.body.removeChild(textArea);
-      }
-      return true;
     }
-    return false;
+    const textArea = document.createElement('textarea');
+    textArea.value = text;
+    textArea.style.position = 'fixed';
+    textArea.style.opacity = '0';
+    document.body.appendChild(textArea);
+    textArea.focus();
+    textArea.select();
+    try {
+      document.execCommand('copy');
+      return true;
+    } finally {
+      document.body.removeChild(textArea);
+    }
   };
 
   // Resolve and copy magnet URI
@@ -168,7 +255,6 @@ export function TorrentTable({
         return;
       }
 
-      // If magnet not directly in item (e.g. TorrentGalaxy behind /dl/), resolve it
       const targetUrl = torrent.directUrl || torrent.downloadUrl;
       if (targetUrl) {
         const res = await fetch(
@@ -232,7 +318,7 @@ export function TorrentTable({
     }
   };
 
-  // Download the actual .torrent file directly to the browser
+  // Download the actual .torrent file directly to the browser (with magnet fallback if uncached)
   const handleDownload = async (torrent) => {
     const id = torrent.id || torrent.title;
     setLoadingActionId(id);
@@ -251,6 +337,18 @@ export function TorrentTable({
 
       if (!res.ok) {
         const errorJson = await res.json().catch(() => null);
+        if (res.status === 404 && errorJson?.fallbackMagnet) {
+          torrent.magnetUrl = torrent.magnetUrl || errorJson.fallbackMagnet;
+          await copyToClipboard(errorJson.fallbackMagnet);
+          trackDownload(torrent, 'magnet');
+          setCopiedId(id);
+          setTimeout(() => setCopiedId(null), 2500);
+          setFeedback({
+            severity: 'info',
+            message: 'No .torrent file cached for this release — magnet link copied instead! You can also click Launch Client.',
+          });
+          return;
+        }
         throw new Error(errorJson?.error || `Download failed with status ${res.status}`);
       }
 
@@ -280,6 +378,23 @@ export function TorrentTable({
     }
   };
 
+  const handleToggleQueue = (torrent) => {
+    const added = toggleQueue(torrent);
+    setFeedback({
+      severity: added ? 'success' : 'info',
+      message: added ? 'Added release to your Magnet Queue.' : 'Removed release from your Magnet Queue.',
+    });
+  };
+
+  const handleCopyAllQueued = async () => {
+    const res = await copyAllMagnets();
+    if (res.copied && res.count > 0) {
+      setFeedback({ severity: 'success', message: `Copied ${res.count} magnet link(s) from queue!` });
+    } else {
+      setFeedback({ severity: 'warning', message: 'No magnet links available in your queue.' });
+    }
+  };
+
   return (
     <Card sx={{ width: '100%', overflow: 'hidden' }}>
       {feedback && (
@@ -298,56 +413,230 @@ export function TorrentTable({
         </Alert>
       )}
 
+      {/* Saved Magnet Queue Bar */}
+      {queue.length > 0 && (
+        <Box
+          sx={{
+            px: 2,
+            py: 1.25,
+            bgcolor: (theme) => alpha(theme.palette.primary.main, 0.08),
+            borderBottom: (theme) => `1px solid ${theme.vars.palette.divider}`,
+          }}
+        >
+          <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1}>
+            <Stack direction="row" alignItems="center" spacing={1}>
+              <Iconify icon="solar:bookmark-bold-duotone" width={18} sx={{ color: 'primary.main' }} />
+              <Typography variant="subtitle2" fontWeight={700}>
+                Magnet Queue ({queue.length})
+              </Typography>
+              <Button size="small" variant="text" onClick={() => setQueueOpen((prev) => !prev)}>
+                {queueOpen ? 'Hide' : 'Show'}
+              </Button>
+            </Stack>
+
+            <Stack direction="row" spacing={1}>
+              <Button
+                size="small"
+                variant="contained"
+                color="primary"
+                startIcon={<Iconify icon="solar:copy-bold" width={15} />}
+                onClick={handleCopyAllQueued}
+                sx={{ textTransform: 'none', fontWeight: 700 }}
+              >
+                Copy All Magnets
+              </Button>
+              <Button
+                size="small"
+                variant="outlined"
+                color="inherit"
+                onClick={clearQueue}
+                sx={{ textTransform: 'none' }}
+              >
+                Clear
+              </Button>
+            </Stack>
+          </Stack>
+
+          <Collapse in={queueOpen}>
+            <Stack spacing={0.75} sx={{ mt: 1.25, maxHeight: 180, overflowY: 'auto' }}>
+              {queue.map((item) => (
+                <Stack
+                  key={item.id}
+                  direction="row"
+                  alignItems="center"
+                  justifyContent="space-between"
+                  spacing={1}
+                  sx={{
+                    px: 1.25,
+                    py: 0.75,
+                    borderRadius: 1,
+                    bgcolor: 'background.paper',
+                    border: (theme) => `1px solid ${theme.vars.palette.divider}`,
+                  }}
+                >
+                  <Typography variant="caption" fontWeight={600} noWrap sx={{ flex: 1 }}>
+                    {item.title}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
+                    {item.size} · {item.seeders} seeds
+                  </Typography>
+                  <IconButton size="small" onClick={() => removeFromQueue(item.id)}>
+                    <Iconify icon="solar:close-circle-bold" width={16} />
+                  </IconButton>
+                </Stack>
+              ))}
+            </Stack>
+          </Collapse>
+        </Box>
+      )}
+
+      {/* Best Release Recommendation Bar */}
+      {!isLoading && bestReleases.length > 0 && (
+        <Box
+          sx={{
+            px: 2,
+            py: 1.5,
+            bgcolor: (theme) => alpha(theme.palette.success.main, 0.06),
+            borderBottom: (theme) => `1px solid ${theme.vars.palette.divider}`,
+          }}
+        >
+          <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
+            <Iconify icon="solar:medal-star-bold-duotone" width={18} sx={{ color: 'success.main' }} />
+            <Typography variant="caption" fontWeight={800} sx={{ textTransform: 'uppercase', letterSpacing: 0.5, color: 'success.main' }}>
+              Recommended Releases
+            </Typography>
+          </Stack>
+          <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5}>
+            {bestReleases.map(({ label, torrent }) => (
+              <Paper
+                key={label}
+                variant="outlined"
+                sx={{
+                  flex: 1,
+                  p: 1.25,
+                  borderRadius: 1.5,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 1.5,
+                }}
+              >
+                <Box sx={{ minWidth: 0, flex: 1 }}>
+                  <Stack direction="row" spacing={0.75} alignItems="center" sx={{ mb: 0.25 }}>
+                    <Chip label={label} size="small" color="success" variant="soft" sx={{ fontWeight: 700, height: 20, fontSize: '0.7rem' }} />
+                    <Typography variant="caption" fontWeight={700} color="text.secondary">
+                      {torrent.size || (torrent.rawSize ? fData(torrent.rawSize) : 'Unknown')} · {torrent.seeders || 0} seeds
+                    </Typography>
+                  </Stack>
+                  <Typography variant="caption" fontWeight={600} noWrap sx={{ display: 'block' }}>
+                    {torrent.title}
+                  </Typography>
+                </Box>
+                <Stack direction="row" spacing={0.5} sx={{ flexShrink: 0 }}>
+                  <Tooltip title="Copy Magnet">
+                    <IconButton size="small" onClick={() => handleCopyMagnet(torrent)}>
+                      <Iconify icon="solar:magnet-bold-duotone" width={18} />
+                    </IconButton>
+                  </Tooltip>
+                  <Tooltip title="Launch Client">
+                    <IconButton size="small" color="info" onClick={() => handleOpenClient(torrent)}>
+                      <Iconify icon="solar:plain-bold-duotone" width={18} />
+                    </IconButton>
+                  </Tooltip>
+                  <Button
+                    size="small"
+                    variant="contained"
+                    color="success"
+                    onClick={() => handleDownload(torrent)}
+                    sx={{ textTransform: 'none', fontWeight: 700, px: 1.25, py: 0.25 }}
+                  >
+                    Get
+                  </Button>
+                </Stack>
+              </Paper>
+            ))}
+          </Stack>
+        </Box>
+      )}
+
       {/* Table Toolbar */}
-      {(title || torrents.length > 0) && (
+      {(title || enrichedTorrents.length > 0) && (
         <Box
           sx={{
             p: 2,
             display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
+            flexDirection: 'column',
             gap: 1.5,
             borderBottom: (theme) => `1px solid ${theme.vars.palette.divider}`,
           }}
         >
-          <Stack direction="row" spacing={1} alignItems="center">
-            {title && (
-              <Typography variant="subtitle1" fontWeight={700}>
-                {title}
-              </Typography>
-            )}
-            <Chip
-              label={`${filteredTorrents.length} ${filteredTorrents.length === 1 ? 'release' : 'releases'}`}
-              size="small"
-              color="primary"
-              variant="soft"
-              sx={{ fontWeight: 600, fontSize: '0.75rem' }}
-            />
-          </Stack>
+          <Box
+            sx={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 1.5,
+            }}
+          >
+            <Stack direction="row" spacing={1} alignItems="center">
+              {title && (
+                <Typography variant="subtitle1" fontWeight={700}>
+                  {title}
+                </Typography>
+              )}
+              <Chip
+                label={`${filteredTorrents.length} ${filteredTorrents.length === 1 ? 'release' : 'releases'}`}
+                size="small"
+                color="primary"
+                variant="soft"
+                sx={{ fontWeight: 600, fontSize: '0.75rem' }}
+              />
+            </Stack>
 
-          {torrents.length > 5 && (
-            <TextField
-              size="small"
-              value={filterQuery}
-              onChange={(e) => setFilterQuery(e.target.value)}
-              placeholder="Filter releases (e.g. 1080p, 4K, repack)..."
-              InputProps={{
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <Iconify icon="solar:magnifer-linear" width={18} sx={{ color: 'text.disabled' }} />
-                  </InputAdornment>
-                ),
-                endAdornment: filterQuery ? (
-                  <InputAdornment position="end">
-                    <IconButton size="small" onClick={() => setFilterQuery('')} edge="end">
-                      <Iconify icon="solar:close-circle-bold" width={16} sx={{ color: 'text.disabled' }} />
-                    </IconButton>
-                  </InputAdornment>
-                ) : null,
-              }}
-              sx={{ width: { xs: 1, sm: 280 } }}
-            />
+            {enrichedTorrents.length > 3 && (
+              <TextField
+                size="small"
+                value={filterQuery}
+                onChange={(e) => setFilterQuery(e.target.value)}
+                placeholder="Filter releases (e.g. 1080p, 4K, repack)..."
+                InputProps={{
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <Iconify icon="solar:magnifer-linear" width={18} sx={{ color: 'text.disabled' }} />
+                    </InputAdornment>
+                  ),
+                  endAdornment: filterQuery ? (
+                    <InputAdornment position="end">
+                      <IconButton size="small" onClick={() => setFilterQuery('')} edge="end">
+                        <Iconify icon="solar:close-circle-bold" width={16} sx={{ color: 'text.disabled' }} />
+                      </IconButton>
+                    </InputAdornment>
+                  ) : null,
+                }}
+                sx={{ width: { xs: 1, sm: 280 } }}
+              />
+            )}
+          </Box>
+
+          {/* Quick Release Filter Chips */}
+          {enrichedTorrents.length > 0 && (
+            <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+              {QUICK_FILTER_CHIPS.map((chip) => {
+                const active = quickFilter === chip.id;
+                return (
+                  <Chip
+                    key={chip.id}
+                    label={chip.label}
+                    size="small"
+                    color={active ? 'primary' : 'default'}
+                    variant={active ? 'filled' : 'outlined'}
+                    onClick={() => setQuickFilter(chip.id)}
+                    sx={{ fontWeight: 600, fontSize: '0.75rem', cursor: 'pointer' }}
+                  />
+                );
+              })}
+            </Stack>
           )}
         </Box>
       )}
@@ -437,7 +726,7 @@ export function TorrentTable({
                   </Typography>
                 </TableCell>
               </TableRow>
-            ) : torrents.length === 0 ? (
+            ) : enrichedTorrents.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={7} align="center" sx={{ py: 6 }}>
                   <Iconify icon="solar:sad-circle-bold" width={48} sx={{ color: 'text.disabled', mb: 1 }} />
@@ -454,15 +743,18 @@ export function TorrentTable({
                 <TableCell colSpan={7} align="center" sx={{ py: 6 }}>
                   <Iconify icon="solar:magnifer-linear" width={48} sx={{ color: 'text.disabled', mb: 1 }} />
                   <Typography variant="subtitle1" color="text.secondary">
-                    No releases matching &quot;{filterQuery}&quot;
+                    No releases matching your active filters
                   </Typography>
                   <Button
                     size="small"
                     variant="soft"
                     sx={{ mt: 1.5 }}
-                    onClick={() => setFilterQuery('')}
+                    onClick={() => {
+                      setFilterQuery('');
+                      setQuickFilter('all');
+                    }}
                   >
-                    Clear Filter
+                    Clear Filters
                   </Button>
                 </TableCell>
               </TableRow>
@@ -470,6 +762,16 @@ export function TorrentTable({
               paginatedTorrents.map((torrent, idx) => {
                 const isWorking = loadingActionId === (torrent.id || torrent.title);
                 const isCopied = copiedId === (torrent.id || torrent.title);
+                const queued = isInQueue(torrent);
+
+                const badges = [
+                  torrent.resolution && torrent.resolution !== 'SD' ? { label: torrent.resolution, color: 'primary' } : null,
+                  torrent.source ? { label: torrent.source, color: 'default' } : null,
+                  torrent.codec ? { label: torrent.codec, color: 'info' } : null,
+                  torrent.hdr ? { label: torrent.hdr, color: 'warning' } : null,
+                  torrent.audio ? { label: torrent.audio, color: 'secondary' } : null,
+                  torrent.isSeasonPack ? { label: 'Season Pack', color: 'success' } : null,
+                ].filter(Boolean);
 
                 return (
                   <TableRow
@@ -480,7 +782,7 @@ export function TorrentTable({
                       transition: 'background-color 0.2s',
                     }}
                   >
-                    <TableCell component="th" scope="row" sx={{ maxWidth: 380 }}>
+                    <TableCell component="th" scope="row" sx={{ maxWidth: 400 }}>
                       <Typography
                         variant="body2"
                         fontWeight={600}
@@ -495,6 +797,21 @@ export function TorrentTable({
                       >
                         {torrent.title}
                       </Typography>
+
+                      {badges.length > 0 && (
+                        <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap sx={{ mt: 0.75 }}>
+                          {badges.map((b) => (
+                            <Chip
+                              key={b.label}
+                              label={b.label}
+                              size="small"
+                              color={b.color}
+                              variant="soft"
+                              sx={{ height: 20, fontSize: '0.68rem', fontWeight: 700 }}
+                            />
+                          ))}
+                        </Stack>
+                      )}
                     </TableCell>
 
                     <TableCell align="center">
@@ -551,7 +868,21 @@ export function TorrentTable({
                     </TableCell>
 
                     <TableCell align="right">
-                      <Stack direction="row" spacing={1} justifyContent="flex-end" alignItems="center">
+                      <Stack direction="row" spacing={0.75} justifyContent="flex-end" alignItems="center">
+                        {/* Queue / Save */}
+                        <Tooltip title={queued ? 'Remove from Queue' : 'Save to Magnet Queue'}>
+                          <IconButton
+                            size="small"
+                            color={queued ? 'primary' : 'default'}
+                            onClick={() => handleToggleQueue(torrent)}
+                          >
+                            <Iconify
+                              icon={queued ? 'solar:bookmark-bold' : 'solar:bookmark-linear'}
+                              width={19}
+                            />
+                          </IconButton>
+                        </Tooltip>
+
                         {/* Copy Magnet URI */}
                         <Tooltip title={isCopied ? 'Magnet Copied!' : 'Copy Magnet Link'}>
                           <IconButton
